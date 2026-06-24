@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard нагрузки валютного контроля</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1620; --panel:#171f2b; --panel2:#1e2734; --border:#2a3441;
+    --text:#e8edf3; --muted:#8b97a7;
+    --green:#2ecc71; --yellow:#f1c40f; --red:#e74c3c;
+    --accent:#3b82f6;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--text);}
+  header{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid var(--border);background:var(--panel);flex-wrap:wrap;gap:12px;}
+  header h1{font-size:18px;margin:0;}
+  header .sub{color:var(--muted);font-size:12px;}
+  .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+  select,button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer;}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;}
+  nav{display:flex;gap:4px;padding:10px 24px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap;}
+  nav button{background:transparent;border:none;color:var(--muted);padding:8px 14px;border-radius:6px;font-size:14px;}
+  nav button.active{background:var(--accent);color:#fff;}
+  main{padding:24px;max-width:1400px;margin:0 auto;}
+  .tab{display:none;}
+  .tab.active{display:block;}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:24px;}
+  .kpi{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px;}
+  .kpi .label{color:var(--muted);font-size:12px;margin-bottom:6px;}
+  .kpi .value{font-size:28px;font-weight:600;}
+  .groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-bottom:24px;}
+  .group-card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;cursor:pointer;transition:.15s;}
+  .group-card:hover{border-color:var(--accent);}
+  .group-card .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+  .group-card h3{margin:0;font-size:16px;}
+  .badge{font-size:11px;padding:3px 8px;border-radius:12px;font-weight:600;}
+  .badge.green{background:rgba(46,204,113,.15);color:var(--green);}
+  .badge.yellow{background:rgba(241,196,15,.15);color:var(--yellow);}
+  .badge.red{background:rgba(231,76,60,.15);color:var(--red);}
+  .group-card .metrics{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);}
+  .group-card .metrics b{color:var(--text);display:block;font-size:16px;}
+  .bar{height:6px;border-radius:3px;background:var(--border);margin-top:10px;overflow:hidden;}
+  .bar > div{height:100%;}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:20px;margin-bottom:24px;}
+  .panel h2{margin-top:0;font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;}
+  .grid2{display:grid;grid-template-columns:1.3fr 1fr;gap:16px;}
+  @media(max-width:900px){.grid2{grid-template-columns:1fr;}}
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  th,td{padding:10px;text-align:left;border-bottom:1px solid var(--border);}
+  th{color:var(--muted);font-weight:500;cursor:pointer;user-select:none;}
+  th:hover{color:var(--text);}
+  tr:hover td{background:rgba(255,255,255,.02);}
+  .recs{display:flex;flex-direction:column;gap:10px;}
+  .rec{padding:12px;border-radius:8px;border-left:3px solid var(--red);background:rgba(231,76,60,.08);font-size:13px;}
+  .rec.warn{border-left-color:var(--yellow);background:rgba(241,196,15,.08);}
+  .rec b{display:block;margin-bottom:3px;}
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50;}
+  .modal-overlay.show{display:flex;}
+  .modal{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:24px;width:480px;max-width:90vw;}
+  .modal .close{float:right;cursor:pointer;color:var(--muted);}
+  .vip-block{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:20px;}
+  .stat{background:var(--panel2);border-radius:8px;padding:14px;border:1px solid var(--border);}
+  .stat .label{font-size:12px;color:var(--muted);}
+  .stat .value{font-size:22px;font-weight:600;margin-top:4px;}
+  footer{text-align:center;color:var(--muted);font-size:12px;padding:20px;}
+  canvas{max-height:340px;}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>📊 Dashboard нагрузки валютного контроля</h1>
+    <div class="sub">Обновлено: <span id="updatedAt"></span></div>
+  </div>
+  <div class="controls">
+    <select id="periodSelect">
+      <option value="day">День</option>
+      <option value="week">Неделя</option>
+      <option value="month">Месяц</option>
+    </select>
+    <select id="groupSelect">
+      <option value="all">Все группы</option>
+    </select>
+    <button id="refreshBtn">⟳ Обновить</button>
+    <button id="exportBtn" class="primary">⬇ Экспорт в Excel</button>
+  </div>
+</header>
+
+<nav>
+  <button class="navbtn active" data-tab="overview">Обзор нагрузки</button>
+  <button class="navbtn" data-tab="staff">Нагрузка на сотрудника</button>
+  <button class="navbtn" data-tab="ops">Операции</button>
+  <button class="navbtn" data-tab="vip">VIP группа</button>
+</nav>
+
+<main>
+
+  <!-- MODULE 1: OVERVIEW -->
+  <section class="tab active" id="tab-overview">
+    <div class="kpis" id="kpiRow"></div>
+    <div class="groups" id="groupCards"></div>
+    <div class="panel">
+      <h2>Пороговые значения нагрузки на сотрудника</h2>
+      <div style="display:flex;gap:24px;font-size:13px;color:var(--muted);flex-wrap:wrap;">
+        <span><span class="badge green">●</span> Норма: &lt; 120 оп/чел.</span>
+        <span><span class="badge yellow">●</span> Внимание: 120–149 оп/чел.</span>
+        <span><span class="badge red">●</span> Перегруз: 150+ оп/чел.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODULE 2: STAFF LOAD -->
+  <section class="tab" id="tab-staff">
+    <div class="grid2">
+      <div class="panel">
+        <h2>Операций на 1 сотрудника по группам</h2>
+        <canvas id="staffChart"></canvas>
+      </div>
+      <div class="panel">
+        <h2>Рекомендации</h2>
+        <div class="recs" id="recs"></div>
+        <p style="color:var(--muted);font-size:12px;margin-top:14px;">Целевое время обработки операции: <b style="color:var(--text)">30 мин</b></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODULE 3: OPERATIONS -->
+  <section class="tab" id="tab-ops">
+    <div class="grid2">
+      <div class="panel">
+        <h2>Доля объёма операций по группам</h2>
+        <canvas id="pieChart"></canvas>
+      </div>
+      <div class="panel">
+        <h2>Контракты vs Платежи</h2>
+        <canvas id="stackChart"></canvas>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Сводная таблица операций</h2>
+      <table id="opsTable">
+        <thead>
+          <tr>
+            <th data-key="name">Группа</th>
+            <th data-key="staff">Сотрудников</th>
+            <th data-key="contracts">Контракты</th>
+            <th data-key="payments">Платежи</th>
+            <th data-key="total">Итого</th>
+            <th data-key="perStaff">На чел.</th>
+            <th data-key="ratio">Платежи/Контракты</th>
+            <th data-key="status">Статус</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MODULE 4: VIP DETAIL -->
+  <section class="tab" id="tab-vip">
+    <div class="vip-block">
+      <div class="stat"><div class="label">Сотрудников VIP</div><div class="value">6</div></div>
+      <div class="stat"><div class="label">Всего операций</div><div class="value">605</div></div>
+      <div class="stat"><div class="label">Платежей на верификатора</div><div class="value" style="color:var(--red)">453</div></div>
+      <div class="stat"><div class="label">Время обработки vs цель</div><div class="value" style="color:var(--yellow)">&gt;30 мин <span style="font-size:13px;color:var(--muted)">(цель 20)</span></div></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>Подгруппы VIP: Контракты vs Платежи</h2>
+        <canvas id="vipChart"></canvas>
+      </div>
+      <div class="panel">
+        <h2>Очередь на верификации (демо, реальное время)</h2>
+        <div style="font-size:42px;font-weight:700;color:var(--red)" id="vipQueue">—</div>
+        <div style="color:var(--muted);font-size:13px;margin-bottom:14px;">операций в очереди у верификатора</div>
+        <div class="rec"><b>⚠ Узкое место</b>1 верификатор обрабатывает 453 платежа/день — критическая перегрузка. Рекомендуется выделить минимум 2 доп. верификатора в подгруппу платежей.</div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>Департамент валютного контроля · Dashboard MVP · Данные на основе PRD v1.0</footer>
+
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <span class="close" id="modalClose">✕</span>
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<script>
+const DATA = [
+  { name:"VIP",    staff:6,  contracts:152, payments:453,  status:"yellow" },
+  { name:"Алматы", staff:15, contracts:332, payments:1383, status:"green" },
+  { name:"Астана", staff:4,  contracts:122, payments:531,  status:"red" },
+  { name:"Запад",  staff:4,  contracts:104, payments:455,  status:"yellow" },
+  { name:"Центр",  staff:4,  contracts:103, payments:414,  status:"yellow" },
+  { name:"Юг",     staff:4,  contracts:105, payments:368,  status:"green" },
+];
+
+function enrich(d){
+  return d.map(g=>{
+    const total = g.contracts + g.payments;
+    const perStaff = Math.round(total / g.staff);
+    return {...g, total, perStaff, ratio:(g.payments/g.contracts).toFixed(2)};
+  });
+}
+let rows = enrich(DATA);
+
+const statusLabel = {green:"Норма", yellow:"Внимание", red:"Перегруз"};
+const statusColor = {green:"#2ecc71", yellow:"#f1c40f", red:"#e74c3c"};
+
+function fmt(n){ return n.toLocaleString("ru-RU"); }
+
+function setUpdatedAt(){
+  document.getElementById("updatedAt").textContent = new Date().toLocaleString("ru-RU");
+}
+setUpdatedAt();
+
+// populate group filter
+const groupSelect = document.getElementById("groupSelect");
+rows.forEach(g=>{
+  const opt = document.createElement("option");
+  opt.value = g.name; opt.textContent = g.name;
+  groupSelect.appendChild(opt);
+});
+
+function currentRows(){
+  const sel = groupSelect.value;
+  return sel === "all" ? rows : rows.filter(r=>r.name===sel);
+}
+
+function renderKPIs(){
+  const data = currentRows();
+  const totalOps = data.reduce((s,g)=>s+g.total,0);
+  const totalStaff = data.reduce((s,g)=>s+g.staff,0);
+  const avg = totalStaff ? Math.round(totalOps/totalStaff) : 0;
+  const max = data.reduce((m,g)=>Math.max(m,g.perStaff),0);
+  const kpis = [
+    {label:"Всего операций", value: fmt(totalOps)},
+    {label:"Сотрудников", value: fmt(totalStaff)},
+    {label:"Среднее на человека", value: fmt(avg)},
+    {label:"Максимальная нагрузка", value: fmt(max)+" оп/чел."},
+  ];
+  document.getElementById("kpiRow").innerHTML = kpis.map(k=>
+    `<div class="kpi"><div class="label">${k.label}</div><div class="value">${k.value}</div></div>`
+  ).join("");
+}
+
+function renderGroupCards(){
+  const data = currentRows();
+  document.getElementById("groupCards").innerHTML = data.map(g=>{
+    const pct = Math.min(100, Math.round(g.perStaff/170*100));
+    return `<div class="group-card" data-name="${g.name}">
+      <div class="top">
+        <h3>${g.name}</h3>
+        <span class="badge ${g.status}">${statusLabel[g.status]}</span>
+      </div>
+      <div class="metrics">
+        <div>Сотрудников<b>${g.staff}</b></div>
+        <div>Контракты<b>${fmt(g.contracts)}</b></div>
+        <div>Платежи<b>${fmt(g.payments)}</b></div>
+        <div>На чел.<b>${g.perStaff}</b></div>
+      </div>
+      <div class="bar"><div style="width:${pct}%;background:${statusColor[g.status]}"></div></div>
+    </div>`;
+  }).join("");
+
+  document.querySelectorAll(".group-card").forEach(card=>{
+    card.addEventListener("click", ()=>openGroupModal(card.dataset.name));
+  });
+}
+
+function openGroupModal(name){
+  const g = rows.find(r=>r.name===name);
+  document.getElementById("modalTitle").textContent = "Группа: " + g.name;
+  document.getElementById("modalBody").innerHTML = `
+    <p>Сотрудников: <b>${g.staff}</b></p>
+    <p>Контракты: <b>${fmt(g.contracts)}</b></p>
+    <p>Платежи: <b>${fmt(g.payments)}</b></p>
+    <p>Итого операций: <b>${fmt(g.total)}</b></p>
+    <p>Нагрузка на чел.: <b style="color:${statusColor[g.status]}">${g.perStaff}</b> (${statusLabel[g.status]})</p>
+    <p>Соотношение платежи/контракты: <b>${g.ratio}</b></p>
+  `;
+  document.getElementById("modalOverlay").classList.add("show");
+}
+document.getElementById("modalClose").addEventListener("click", ()=>{
+  document.getElementById("modalOverlay").classList.remove("show");
+});
+document.getElementById("modalOverlay").addEventListener("click", e=>{
+  if(e.target.id==="modalOverlay") e.target.classList.remove("show");
+});
+
+function renderRecs(){
+  const data = currentRows();
+  const recs = [];
+  data.forEach(g=>{
+    if(g.status==="red"){
+      recs.push(`<div class="rec"><b>🔴 ${g.name}: критическая перегрузка</b>${g.perStaff} оп/чел. (порог 150+). Требуется перераспределение нагрузки или усиление группы.</div>`);
+    } else if(g.status==="yellow"){
+      recs.push(`<div class="rec warn"><b>🟡 ${g.name}: повышенная нагрузка</b>${g.perStaff} оп/чел. (120–149). Рекомендуется мониторинг и точечная поддержка.</div>`);
+    }
+  });
+  if(recs.length===0) recs.push(`<div class="rec" style="border-left-color:#2ecc71;background:rgba(46,204,113,.08)"><b>🟢 Нагрузка в норме</b>Все выбранные группы работают в пределах целевых показателей.</div>`);
+  document.getElementById("recs").innerHTML = recs.join("");
+}
+
+let staffChart, pieChart, stackChart, vipChart;
+
+function renderStaffChart(){
+  const data = currentRows();
+  const ctx = document.getElementById("staffChart");
+  const colors = data.map(g=>statusColor[g.status]);
+  if(staffChart) staffChart.destroy();
+  staffChart = new Chart(ctx, {
+    type:"bar",
+    data:{
+      labels:data.map(g=>g.name),
+      datasets:[{label:"Операций на чел.", data:data.map(g=>g.perStaff), backgroundColor:colors, borderRadius:6}]
+    },
+    options:{
+      plugins:{legend:{display:false}},
+      scales:{y:{beginAtZero:true, grid:{color:"#2a3441"}, ticks:{color:"#8b97a7"}}, x:{ticks:{color:"#8b97a7"}, grid:{display:false}}}
+    }
+  });
+}
+
+function renderPieChart(){
+  const data = currentRows();
+  const ctx = document.getElementById("pieChart");
+  if(pieChart) pieChart.destroy();
+  pieChart = new Chart(ctx, {
+    type:"doughnut",
+    data:{
+      labels:data.map(g=>g.name),
+      datasets:[{data:data.map(g=>g.total), backgroundColor:["#3b82f6","#2ecc71","#e74c3c","#f1c40f","#9b59b6","#1abc9c"]}]
+    },
+    options:{plugins:{legend:{position:"bottom", labels:{color:"#e8edf3"}}}}
+  });
+}
+
+function renderStackChart(){
+  const data = currentRows();
+  const ctx = document.getElementById("stackChart");
+  if(stackChart) stackChart.destroy();
+  stackChart = new Chart(ctx, {
+    type:"bar",
+    data:{
+      labels:data.map(g=>g.name),
+      datasets:[
+        {label:"Контракты", data:data.map(g=>g.contracts), backgroundColor:"#3b82f6", borderRadius:4},
+        {label:"Платежи", data:data.map(g=>g.payments), backgroundColor:"#9b59b6", borderRadius:4},
+      ]
+    },
+    options:{
+      plugins:{legend:{labels:{color:"#e8edf3"}}},
+      scales:{y:{beginAtZero:true, grid:{color:"#2a3441"}, ticks:{color:"#8b97a7"}}, x:{ticks:{color:"#8b97a7"}, grid:{display:false}}}
+    }
+  });
+}
+
+let sortState = {key:null, dir:1};
+function renderTable(){
+  const data = [...currentRows()];
+  if(sortState.key){
+    data.sort((a,b)=>{
+      const k = sortState.key;
+      if(typeof a[k]==="string") return a[k].localeCompare(b[k])*sortState.dir;
+      return (a[k]-b[k])*sortState.dir;
+    });
+  }
+  const tbody = document.querySelector("#opsTable tbody");
+  tbody.innerHTML = data.map(g=>`
+    <tr>
+      <td>${g.name}</td>
+      <td>${g.staff}</td>
+      <td>${fmt(g.contracts)}</td>
+      <td>${fmt(g.payments)}</td>
+      <td>${fmt(g.total)}</td>
+      <td>${g.perStaff}</td>
+      <td>${g.ratio}</td>
+      <td><span class="badge ${g.status}">${statusLabel[g.status]}</span></td>
+    </tr>
+  `).join("");
+}
+
+document.querySelectorAll("#opsTable th").forEach(th=>{
+  th.addEventListener("click", ()=>{
+    const key = th.dataset.key;
+    sortState.dir = (sortState.key===key) ? -sortState.dir : 1;
+    sortState.key = key;
+    renderTable();
+  });
+});
+
+function renderVip(){
+  const ctx = document.getElementById("vipChart");
+  if(vipChart) vipChart.destroy();
+  vipChart = new Chart(ctx, {
+    type:"bar",
+    data:{
+      labels:["Подгруппа Контракты","Подгруппа Платежи"],
+      datasets:[
+        {label:"Контракты", data:[152, 0], backgroundColor:"#3b82f6", borderRadius:4},
+        {label:"Платежи", data:[0, 453], backgroundColor:"#9b59b6", borderRadius:4},
+      ]
+    },
+    options:{
+      plugins:{legend:{labels:{color:"#e8edf3"}}},
+      scales:{y:{beginAtZero:true, grid:{color:"#2a3441"}, ticks:{color:"#8b97a7"}}, x:{ticks:{color:"#8b97a7"}, grid:{display:false}}}
+    }
+  });
+  document.getElementById("vipQueue").textContent = Math.floor(20 + Math.random()*15);
+}
+
+function renderAll(){
+  renderKPIs();
+  renderGroupCards();
+  renderRecs();
+  renderStaffChart();
+  renderPieChart();
+  renderStackChart();
+  renderTable();
+  renderVip();
+}
+
+// nav tabs
+document.querySelectorAll(".navbtn").forEach(btn=>{
+  btn.addEventListener("click", ()=>{
+    document.querySelectorAll(".navbtn").forEach(b=>b.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-"+btn.dataset.tab).classList.add("active");
+  });
+});
+
+groupSelect.addEventListener("change", renderAll);
+document.getElementById("periodSelect").addEventListener("change", ()=>{
+  setUpdatedAt();
+  renderAll();
+});
+document.getElementById("refreshBtn").addEventListener("click", ()=>{
+  setUpdatedAt();
+  renderAll();
+});
+
+document.getElementById("exportBtn").addEventListener("click", ()=>{
+  const data = currentRows();
+  const header = ["Группа","Сотрудников","Контракты","Платежи","Итого","На чел.","Платежи/Контракты","Статус"];
+  const lines = [header.join(";")];
+  data.forEach(g=>{
+    lines.push([g.name,g.staff,g.contracts,g.payments,g.total,g.perStaff,g.ratio,statusLabel[g.status]].join(";"));
+  });
+  const csv = "﻿" + lines.join("\n");
+  const blob = new Blob([csv], {type:"text/csv;charset=utf-8;"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Нагрузка_валютный_контроль.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+renderAll();
+</script>
+</body>
+</html>
